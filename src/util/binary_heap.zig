@@ -53,7 +53,11 @@ pub fn BinaryHeap(comptime T: type) type {
         pub fn popIdx(self: *Self, expansion: sphtud.util.ExpansionAlloc, ctx: anytype, idx: usize) ?T {
             const ret = self.storage.get(idx);
             self.storage.swapRemove(expansion, idx);
-            self.siftDown(ctx, idx);
+
+            if (idx < self.storage.len) {
+                self.siftUp(ctx, idx);
+                self.siftDown(ctx, idx);
+            }
 
             return ret;
         }
@@ -234,6 +238,8 @@ test "BinaryHeap random insertions and removals" {
             const sphtud_idx = fixture.random().intRangeAtMost(usize, 0, fixture.heap.storage.len -| 1);
             const popped = fixture.heap.popIdx(fixture.expansion(), HeapCtx, sphtud_idx);
 
+            try checkHeapInvariant(fixture.heap.storage);
+
             var it = std_heap.iterator();
             var std_idx: usize = 0;
             while (it.next()) |val| {
@@ -244,6 +250,13 @@ test "BinaryHeap random insertions and removals" {
                 std_idx += 1;
             }
         }
+    }
+}
+
+fn checkHeapInvariant(storage: anytype) !void {
+    for (0..storage.len) |idx| {
+        const parent_pos = TreePosition.fromIdx(idx).calcParent() orelse continue;
+        try std.testing.expect(storage.get(parent_pos.idx) <= storage.get(idx));
     }
 }
 
