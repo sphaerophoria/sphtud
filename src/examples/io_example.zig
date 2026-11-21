@@ -11,6 +11,7 @@ const Ids = struct {
     tcp_spawner: sphtud.io.TcpSpawner.Ids,
     timer_service: usize,
     counter: usize,
+    dns_query_update: usize,
 
     fn init() Ids {
         var alloc = sphtud.io.IdAlloc{ .idx = 0 };
@@ -20,6 +21,7 @@ const Ids = struct {
             .tcp_spawner = .init(&alloc),
             .timer_service = alloc.allocOne(),
             .counter = alloc.allocOne(),
+            .dns_query_update = alloc.allocOne(),
         };
     }
 };
@@ -48,6 +50,7 @@ pub fn main() !void {
         ids.tcp_spawner,
     );
 
+    const dns_query_handle = try dns_service.makeQuery("www.google.com", ids.dns_query_update);
     var tcp_fetch_proxy = try TcpProxyService.init(alloc.arena(), &loop, &tcp_spawner, 8080, ids.tcp_proxy_service);
 
     while (true) {
@@ -70,6 +73,19 @@ pub fn main() !void {
             ids.counter => {
                 _ = try timer.add(.fromSeconds(1), ids.counter);
                 std.debug.print("hello\n", .{});
+            },
+            ids.dns_query_update => {
+                const query = dns_service.get(dns_query_handle);
+                while (true) switch (try query.next()) {
+                    .item => |res| {
+                        std.debug.print("google at {any}\n", .{res});
+                    },
+                    .wait => break,
+                    .finished => {
+                        dns_service.release(dns_query_handle);
+                        break;
+                    },
+                };
             },
             else => unreachable,
         }

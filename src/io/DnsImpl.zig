@@ -14,7 +14,7 @@ const dns_query_max = 512; // rfc 1035 2.3.4
 const max_retries = 3;
 const retry_timeout = 3;
 
-const Pool = sphtud.util.ObjectPoolSegmented(QueryStorage, QueryHandle);
+const Pool = sphtud.util.ObjectPoolLinear(QueryStorage);
 const DnsImpl = @This();
 
 pub fn init(alloc: *sphtud.alloc.Sphalloc, resolv_conf: ResolvConf, hosts: Hosts, max_connections: usize) !DnsImpl {
@@ -24,12 +24,7 @@ pub fn init(alloc: *sphtud.alloc.Sphalloc, resolv_conf: ResolvConf, hosts: Hosts
         .dns_alloc = alloc,
         .resolv_conf = resolv_conf,
         .dns_packet_id = 0,
-        .pool = try .init(
-            alloc.arena(),
-            alloc.expansion(),
-            8,
-            max_connections,
-        ),
+        .pool = try .initAlloc(alloc.arena(), max_connections),
     };
 }
 
@@ -114,23 +109,22 @@ fn parseIp(host: []const u8) ?[4]u8 {
 // QueryResult references a buffer owned by DnsImpl, multiple cannot be in
 // flight at once
 fn makeDnsQuery(self: *Self, host: []const u8) !QueryResult {
-    const query = try self.pool.acquire(self.dns_alloc.expansion());
-    errdefer self.pool.release(self.dns_alloc.expansion(), query.handle);
-
-    const alloc = try self.dns_alloc.makeSubAlloc("dns query");
-    errdefer alloc.deinit();
+    const query = try self.pool.acquire();
+    errdefer self.pool.release(query.handle);
 
     query.val.* = .{
-        .alloc = alloc,
+        .alloc_buf = undefined,
+        .alloc = .init(&query.val.alloc_buf),
         .retry_count = 1,
         .err = null,
-        .host = try alloc.arena().dupe(u8, host),
+        .host = &.{},
         .query_results = @splat(null),
         .idx = 0,
         .sub_idx = 0,
         .parent = self,
         .start_id = self.dns_packet_id,
     };
+    query.val.host = try query.val.alloc.allocator().dupe(u8, host);
 
     var w = std.Io.Writer.fixed(&self.request_buf);
     try writeDnsQuery(&w, host, self.dns_packet_id);
@@ -142,7 +136,7 @@ fn makeDnsQuery(self: *Self, host: []const u8) !QueryResult {
     }
 
     return .{
-        .handle = query.handle,
+        .handle = .{ .id = query.handle },
         .timeout = .fromSeconds(retry_timeout),
         .priv = .{
             .buf = w.buffered(),
@@ -153,14 +147,15 @@ fn makeDnsQuery(self: *Self, host: []const u8) !QueryResult {
 }
 
 fn makeImmediate(self: *Self, ip: [4]u8) !QueryResult {
-    const query = try self.pool.acquire(self.dns_alloc.expansion());
-    errdefer self.pool.release(self.dns_alloc.expansion(), query.handle);
+    const query = try self.pool.acquire();
+    errdefer self.pool.release(query.handle);
 
     // Query acts like we're on the last nameserver, and the last nameserver
     // has already responded with a single IP
 
     query.val.* = .{
-        .alloc = try self.dns_alloc.makeSubAlloc("immediate query"),
+        .alloc_buf = undefined,
+        .alloc = .init(&query.val.alloc_buf),
         .retry_count = max_retries,
         .err = null,
         .host = &.{},
@@ -171,13 +166,13 @@ fn makeImmediate(self: *Self, ip: [4]u8) !QueryResult {
         .start_id = 0,
     };
 
-    const res = try query.val.alloc.arena().alloc([4]u8, 1);
+    const res = try query.val.alloc.allocator().alloc([4]u8, 1);
     res[0] = ip;
     query.val.query_results[self.resolv_conf.num_nameservers - 1] = res;
 
     // Response we act like we already sent all our requests
     return .{
-        .handle = query.handle,
+        .handle = .{ .id = query.handle },
         .timeout = null,
         .priv = .{
             .buf = &.{},
@@ -188,13 +183,11 @@ fn makeImmediate(self: *Self, ip: [4]u8) !QueryResult {
 }
 
 pub fn get(self: *Self, handle: QueryHandle) *QueryStorage {
-    return self.pool.get(handle);
+    return self.pool.get(handle.id);
 }
 
 pub fn release(self: *Self, handle: QueryHandle) void {
-    const query = self.pool.get(handle);
-    query.deinit();
-    self.pool.release(self.dns_alloc.expansion(), handle);
+    self.pool.release(handle.id);
 }
 
 pub fn onRecv(self: *Self, received: []const u8) !?QueryHandle {
@@ -218,17 +211,17 @@ pub fn onRecv(self: *Self, received: []const u8) !?QueryHandle {
         // it's the last one, then the caller needs to realize that
         // they're screwed
         if (matched.sub_idx == self.resolv_conf.num_nameservers - 1) {
-            return matched.query.handle;
+            return .{ .id = matched.query.handle };
         }
     }
 
-    if (readAnswers(matched.query.val.alloc.arena(), header, &r)) |ips| {
+    if (readAnswers(matched.query.val.alloc.allocator(), header, &r)) |ips| {
         matched.query.val.query_results[matched.sub_idx] = ips;
     } else |e| {
         matched.query.val.err = e;
     }
 
-    return matched.query.handle;
+    return .{ .id = matched.query.handle };
 }
 
 const MatchedQuery = struct {
@@ -257,6 +250,8 @@ fn matchQuery(self: *Self, id: u16) ?MatchedQuery {
 }
 
 fn readAnswers(alloc: std.mem.Allocator, header: DnsHeader, r: *std.Io.Reader) ![][4]u8 {
+    // FIXME: Failure here can fail more gracefully, take the first 64 from
+    // each nameserver or something
     const ips_buf = try alloc.alloc([4]u8, header.ancount);
     var ips = std.ArrayList([4]u8).initBuffer(ips_buf);
 
@@ -288,7 +283,7 @@ const TimeoutAction = union(enum) {
 };
 
 pub fn onTimeout(self: *Self, handle: QueryHandle) !TimeoutAction {
-    const query = self.pool.get(handle);
+    const query = self.pool.get(handle.id);
 
     if (query.retry_count >= max_retries) {
         query.err = error.Timedout;
@@ -314,7 +309,11 @@ pub fn onTimeout(self: *Self, handle: QueryHandle) !TimeoutAction {
 }
 
 pub const QueryStorage = struct {
-    alloc: *sphtud.alloc.Sphalloc,
+    const max_reasonable_responses = 64;
+    const alloc_buf_size = 4 * ResolvConf.max_ns * max_reasonable_responses;
+
+    alloc_buf: [alloc_buf_size]u8,
+    alloc: sphtud.alloc.BufAllocator,
 
     retry_count: u8,
     err: ?anyerror,
@@ -354,10 +353,6 @@ pub const QueryStorage = struct {
                 .item = ip,
             };
         }
-    }
-
-    fn deinit(self: QueryStorage) void {
-        self.alloc.deinit();
     }
 };
 
