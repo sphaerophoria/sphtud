@@ -41,7 +41,7 @@ pub fn main() !void {
 
     _ = try timer.add(.fromSeconds(1), ids.counter);
 
-    var dns_service = try sphtud.io.DnsService.init(&alloc, &loop, &timer, ids.dns_service);
+    var dns_service = try sphtud.io.DnsService.init(alloc.arena(), &loop, &timer, ids.dns_service);
     var tcp_spawner = try sphtud.io.TcpSpawner.init(
         alloc.arena(),
         alloc.expansion(),

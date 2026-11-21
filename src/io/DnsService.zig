@@ -3,9 +3,8 @@ const sphtud = @import("../sphtud.zig");
 const system = std.posix.system;
 pub const Impl = @import("DnsImpl.zig");
 
-dns_alloc: *sphtud.alloc.Sphalloc,
 socket: std.posix.fd_t,
-extradata: sphtud.util.AutoHashMap(Impl.QueryHandle, ExtraData),
+extradata: []ExtraData,
 impl: Impl,
 timer: *sphtud.io.TimerService,
 timeout_id_start: usize,
@@ -16,11 +15,9 @@ const ExtraData = struct {
     timer_handle: ?sphtud.io.TimerService.TimerHandle,
 };
 
-const Pool = sphtud.util.ObjectPoolSegmented(Impl.QueryHandle, usize);
-
 const DnsService = @This();
 
-pub fn init(alloc: *sphtud.alloc.Sphalloc, loop: *sphtud.io.Loop, timer: *sphtud.io.TimerService, comptime ids: Ids) !DnsService {
+pub fn init(arena: std.mem.Allocator, loop: *sphtud.io.Loop, timer: *sphtud.io.TimerService, comptime ids: Ids) !DnsService {
     var read_buf: [4096]u8 = undefined;
     const resolv_fd = try sphtud.io.open("/etc/resolv.conf", .{
         .ACCMODE = .RDONLY,
@@ -36,7 +33,7 @@ pub fn init(alloc: *sphtud.alloc.Sphalloc, loop: *sphtud.io.Loop, timer: *sphtud
     defer sphtud.io.close(hosts_fd);
 
     var hosts_reader = sphtud.io.Reader.init(hosts_fd, &read_buf);
-    const hosts = try Impl.Hosts.parse(alloc.arena(), &hosts_reader.interface);
+    const hosts = try Impl.Hosts.parse(arena, &hosts_reader.interface);
 
     const socket = try sphtud.io.socket(system.AF.INET, system.SOCK.DGRAM, 0);
     try sphtud.io.bind(socket, .{
@@ -47,7 +44,7 @@ pub fn init(alloc: *sphtud.alloc.Sphalloc, loop: *sphtud.io.Loop, timer: *sphtud
     });
 
     const max_connections = ids.timeout.end + 1 - ids.timeout.start;
-    const impl = try Impl.init(alloc, resolv_conf, hosts, max_connections);
+    const impl = try Impl.init(arena, resolv_conf, hosts, max_connections);
 
     try loop.register(.{
         .handle = socket,
@@ -57,9 +54,8 @@ pub fn init(alloc: *sphtud.alloc.Sphalloc, loop: *sphtud.io.Loop, timer: *sphtud
     });
 
     return .{
-        .dns_alloc = alloc,
         .socket = socket,
-        .extradata = try .init(alloc.arena(), alloc.expansion(), 8, max_connections),
+        .extradata = try arena.alloc(ExtraData, max_connections),
         .timer = timer,
         .impl = impl,
         .timeout_id_start = ids.timeout.start,
@@ -80,11 +76,12 @@ pub fn makeQuery(self: *Self, host: []const u8, on_dns_response: usize) !Impl.Qu
     else
         null;
 
-    try self.extradata.put(action.handle, .{
+    errdefer if (timer_handle) |t| self.timer.remove(t);
+
+    self.extradata[action.handle.id] = .{
         .timer_handle = timer_handle,
         .callback_id = on_dns_response,
-    });
-    errdefer _ = self.extradata.remove(action.handle);
+    };
 
     // Some items may be ready right now
     try self.loop.pushEvent(on_dns_response);
@@ -109,14 +106,13 @@ pub fn get(self: *Self, handle: Impl.QueryHandle) *Impl.QueryStorage {
 }
 
 pub fn release(self: *Self, handle: Impl.QueryHandle) void {
-    const removed = self.extradata.remove(handle);
+    const extradata = &self.extradata[handle.id];
 
-    if (removed) |extradata| {
-        if (extradata.timer_handle) |t| {
-            self.timer.remove(t);
-        }
+    if (extradata.timer_handle) |t| {
+        self.timer.remove(t);
     }
 
+    extradata.* = undefined;
     self.loop.clearEvents(self.timeout_id_start + handle.id);
     self.impl.release(handle);
 }
@@ -136,7 +132,7 @@ fn serviceTimeout(self: *Self, idx: usize) !void {
     const handle = Impl.QueryHandle.fromIdx(idx);
     var action = try self.impl.onTimeout(handle);
 
-    const extradata = self.extradata.getPtr(handle) orelse return error.InvalidHandle;
+    const extradata = &self.extradata[handle.id];
     switch (action) {
         .finish => {
             try self.loop.pushEvent(extradata.callback_id);
@@ -172,7 +168,7 @@ fn serviceIncomingPacket(self: *Self) !void {
             continue;
         } orelse continue;
 
-        const extradata = self.extradata.get(handle) orelse return error.InvalidHandle;
+        const extradata = &self.extradata[handle.id];
         try self.loop.pushEvent(extradata.callback_id);
     }
 }

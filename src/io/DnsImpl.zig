@@ -4,7 +4,6 @@ const sphtud = @import("../sphtud.zig");
 const system = std.posix.system;
 
 request_buf: [dns_query_max]u8,
-dns_alloc: *sphtud.alloc.Sphalloc,
 resolv_conf: ResolvConf,
 hosts: Hosts,
 pool: Pool,
@@ -17,14 +16,13 @@ const retry_timeout = 3;
 const Pool = sphtud.util.ObjectPoolLinear(QueryStorage);
 const DnsImpl = @This();
 
-pub fn init(alloc: *sphtud.alloc.Sphalloc, resolv_conf: ResolvConf, hosts: Hosts, max_connections: usize) !DnsImpl {
+pub fn init(arena: std.mem.Allocator, resolv_conf: ResolvConf, hosts: Hosts, max_connections: usize) !DnsImpl {
     return .{
         .request_buf = undefined,
         .hosts = hosts,
-        .dns_alloc = alloc,
         .resolv_conf = resolv_conf,
         .dns_packet_id = 0,
-        .pool = try .initAlloc(alloc.arena(), max_connections),
+        .pool = try .initAlloc(arena, max_connections),
     };
 }
 
@@ -659,7 +657,7 @@ const TestFixture = struct {
         var hosts_reader = std.Io.Reader.fixed(hosts_data);
         const hosts = try Hosts.parse(self.root.arena(), &hosts_reader);
 
-        self.impl = try .init(&self.root, resolv_conf, hosts, 100);
+        self.impl = try .init(self.root.arena(), resolv_conf, hosts, 100);
     }
 };
 
