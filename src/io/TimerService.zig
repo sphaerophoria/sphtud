@@ -3,8 +3,8 @@ const sphio = @import("../io.zig");
 const sphtud = @import("../sphtud.zig");
 
 fd: std.posix.fd_t,
-expansion: sphtud.util.ExpansionAlloc,
-queue: sphtud.util.BinaryHeapSegmented(TimerHandle),
+queue_buf: [max_elems]TimerHandle,
+queue: sphtud.util.BinaryHeapLinear(TimerHandle),
 pool_buffers: Pool.Buffers(max_elems),
 pool: Pool,
 next_id: u64,
@@ -37,7 +37,7 @@ const TimerService = @This();
 const timerfd_time_source: std.posix.system.timerfd_clockid_t = .BOOTTIME;
 const time_source: std.posix.system.clockid_t = .BOOTTIME;
 
-pub fn initPinned(self: *TimerService, arena: std.mem.Allocator, expansion: sphtud.util.ExpansionAlloc, loop: *sphio.Loop, service_id: usize) !void {
+pub fn initPinned(self: *TimerService, loop: *sphio.Loop, service_id: usize) !void {
     const fd = try sphio.timerfd_create(timerfd_time_source);
 
     try loop.register(.{
@@ -49,18 +49,14 @@ pub fn initPinned(self: *TimerService, arena: std.mem.Allocator, expansion: spht
 
     self.* = .{
         .fd = fd,
-        .pool = undefined,
-        .expansion = expansion,
-        .queue = try .init(
-            arena,
-            expansion,
-            16,
-            max_elems,
-        ),
+        .queue_buf = undefined,
+        .queue = undefined,
         .pool_buffers = undefined,
+        .pool = undefined,
         .next_id = 0,
     };
     self.pool = self.pool_buffers.makePool();
+    self.queue = .init(&self.queue_buf);
 }
 
 pub const TimerHandle = struct {
@@ -112,7 +108,7 @@ pub fn rearm(self: *TimerService, id: TimerHandle, timeout: std.Io.Duration) !vo
         try sphio.timerfd_settime(self.fd, .{ .abs = timer.timestamp }, .zero);
     }
 
-    try self.queue.push(self.expansion, self.queueCtx(), id);
+    try self.queue.push(self.queueCtx(), id);
 }
 
 fn queueCtx(self: *TimerService) QueueCtx {
@@ -136,7 +132,7 @@ pub fn remove(self: *TimerService, id: TimerHandle) void {
     while (it.next()) |elem| {
         defer idx += 1;
         if (elem.id == id.id) {
-            _ = self.queue.popIdx(self.expansion, queue_ctx, idx);
+            _ = self.queue.popIdx(queue_ctx, idx);
             break;
         }
     }
@@ -155,7 +151,7 @@ pub fn service(self: *TimerService, loop: *sphio.Loop) !void {
     const next = self.pool.get(next_handle.id);
 
     if (next.timestamp.toNanoseconds() < now.toNanoseconds()) {
-        _ = self.queue.pop(self.expansion, self.queueCtx());
+        _ = self.queue.pop(self.queueCtx());
         try loop.pushEvent(next.callback);
     }
 

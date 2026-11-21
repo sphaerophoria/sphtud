@@ -35,7 +35,7 @@ pub fn main() !void {
     var loop = try sphtud.io.Loop.init(&chain_buf);
 
     var timer: sphtud.io.TimerService = undefined;
-    try timer.initPinned(alloc.arena(), alloc.expansion(), &loop, ids.timer_service);
+    try timer.initPinned(&loop, ids.timer_service);
 
     _ = try timer.add(.fromSeconds(1), ids.counter);
 
