@@ -27,7 +27,7 @@ pub fn main() !void {
     try alloc.initPinned(tpa.allocator(), "root");
 
     var io: sphtud.io.Runtime = undefined;
-    try io.initPinned(&alloc, ids.runtime);
+    try io.initPinned(alloc.arena(), ids.runtime);
 
     var fetch: sphtud.io.SimpleHttpTls = undefined;
     try fetch.initPinned(alloc.arena(), try .parse("https://www.google.com"), .{}, &io.tls_spawner, ids.request);
