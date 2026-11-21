@@ -43,7 +43,6 @@ pub const Runtime = struct {
         self.dns_service = try .init(alloc.arena(), &self.loop, &self.timer_service, ids.dns_service);
         self.tcp_spawner = try .init(
             alloc.arena(),
-            alloc.expansion(),
             &self.dns_service,
             &self.loop,
             ids.tcp_spawner,

@@ -7,9 +7,7 @@ const system = std.os.linux;
 const TcpSpawner = @This();
 
 dns_service: *sphio.DnsService,
-// FIXME: Pass in?
-expansion_alloc: sphutil.ExpansionAlloc,
-pool: sphutil.ObjectPoolSegmented(Connection, usize),
+pool: sphutil.ObjectPoolLinear(Connection),
 loop: *sphio.Loop,
 service_start_id: usize,
 
@@ -18,16 +16,10 @@ const num_concurrent = 8;
 // number of file descriptors allowed at once or something
 const max_connections = 1024;
 
-pub fn init(arena: std.mem.Allocator, expansion: sphutil.ExpansionAlloc, dns_service: *sphio.DnsService, loop: *sphio.Loop, comptime ids: Ids) !TcpSpawner {
+pub fn init(arena: std.mem.Allocator, dns_service: *sphio.DnsService, loop: *sphio.Loop, comptime ids: Ids) !TcpSpawner {
     return .{
         .dns_service = dns_service,
-        .expansion_alloc = expansion,
-        .pool = try .init(
-            arena,
-            expansion,
-            8,
-            max_connections,
-        ),
+        .pool = try .initAlloc(arena, max_connections),
         .loop = loop,
         .service_start_id = ids.total.start,
     };
@@ -68,8 +60,8 @@ pub const SpawnHandle = struct {
 };
 
 pub fn spawn(self: *TcpSpawner, host: []const u8, port: u16, on_completed: usize) !SpawnHandle {
-    const connection = try self.pool.acquire(self.expansion_alloc);
-    errdefer self.pool.release(self.expansion_alloc, connection.handle);
+    const connection = try self.pool.acquire();
+    errdefer self.pool.release(connection.handle);
 
     const ids = Ids.initFromStartId(self.service_start_id);
     connection.val.* = .{
@@ -92,7 +84,7 @@ pub fn cancel(self: *TcpSpawner, handle: *SpawnHandle) void {
 
     const connection = self.pool.get(handle.inner);
     connection.deinit(self.dns_service);
-    self.pool.release(self.expansion_alloc, handle.inner);
+    self.pool.release(handle.inner);
 
     defer handle.inner = SpawnHandle.invalid;
 
