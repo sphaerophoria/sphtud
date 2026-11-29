@@ -44,6 +44,7 @@ pub fn initPinned(
         .allowed => {
             rate_limiter.notify(now);
             self.state = .{ .fetching = undefined };
+            errdefer self.state = .wait_rate_limit;
             try self.state.fetching.initPinned(alloc, uri, params, tls_spawner, service_id);
         },
         .wait => |duration| {
@@ -72,7 +73,10 @@ pub fn poll(self: *LimitedHttpTls, loop: *sphtud.io.Loop, service_id: usize) !?[
                 .allowed => {
                     self.rate_limiter.notify(now);
                     self.state = .{ .fetching = undefined };
-                    try self.state.fetching.initPinned(self.alloc, self.uri, self.params, self.tls_spawner, service_id);
+                    {
+                        errdefer self.state = .wait_rate_limit;
+                        try self.state.fetching.initPinned(self.alloc, self.uri, self.params, self.tls_spawner, service_id);
+                    }
                     return try self.state.fetching.poll(loop, service_id);
                 },
                 .wait => |duration| {

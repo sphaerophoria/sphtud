@@ -142,7 +142,11 @@ fn serviceTimeout(self: *Self, idx: usize) !void {
             try self.loop.pushEvent(extradata.callback_id);
         },
         .retry => |*retry| {
-            try self.sendActionMessages(retry);
+            self.sendActionMessages(retry) catch |e| {
+                self.impl.get(handle).err = e;
+                try self.loop.pushEvent(extradata.callback_id);
+                return;
+            };
             if (retry.timeout) |t| {
                 // FIXME: Timer id maybe should be owned somewhere so it isn't duped
                 extradata.timer_handle = try self.timer.add(t, self.timeout_id_start + handle.id);
