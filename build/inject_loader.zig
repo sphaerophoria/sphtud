@@ -38,7 +38,7 @@ pub const GlXmlParser = struct {
 
             const xml_item = try self.xml_parser.next(&discarding_writer.writer) orelse return null;
             switch (self.state) {
-                .default => try self.doDefault( xml_item),
+                .default => try self.doDefault(xml_item),
                 .feature => try self.doFeature(xml_item),
                 .feature_require => if (try self.doFeatureRequire(xml_item)) |item| return item,
                 .extension => try self.doExtension(xml_item),

@@ -2,7 +2,7 @@
 
 set -ex
 
-zig fmt src build.zig --check
+zig fmt src build.zig build --check
 
 zig build
 ./zig-out/bin/sphtud_test
