@@ -3,8 +3,29 @@ const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 const buddy_impl = @import("alloc/buddy_impl.zig");
 const sphutil = @import("util.zig");
+const sphio = @import("io.zig");
 
 pub const MemoryTracker = @import("alloc/MemoryTracker.zig");
+
+// Dodge the undefined handling to avoid paging in memory we don't want paged
+// in
+pub fn allocNoWrite(alloc: std.mem.Allocator, comptime T: type, size: usize) ![]T {
+    const byte_len = size * @sizeOf(T);
+    const ptr = alloc.rawAlloc(byte_len, .fromByteUnits(@alignOf(T)), @returnAddress()) orelse return error.OutOfMemory;
+    return @alignCast(std.mem.bytesAsSlice(T, ptr[0..byte_len]));
+}
+
+pub fn decommit(memory: []u8) !void {
+    const page_size = std.heap.pageSize();
+    const begin = @intFromPtr(memory.ptr);
+    const end = begin + memory.len;
+    const aligned_begin = std.mem.alignForward(usize, begin, page_size);
+    const aligned_end = std.mem.alignBackward(usize, end, page_size);
+
+    if (aligned_end <= aligned_begin) return;
+
+    try sphio.madvise(@as([*]u8, @ptrFromInt(aligned_begin))[0 .. aligned_end - aligned_begin], std.os.linux.MADV.DONTNEED);
+}
 
 const Block = []u8;
 
@@ -258,7 +279,7 @@ pub const BufAllocator = struct {
 
             const len = aligned_end -| aligned_start;
             if (len != 0) {
-                try std.posix.madvise(@ptrFromInt(aligned_start), len, std.os.linux.MADV.DONTNEED);
+                try sphio.madvise(@as([*]u8, @ptrFromInt(aligned_start))[0..len], std.os.linux.MADV.DONTNEED);
             }
             self.hist_idx = (self.hist_idx + 1) % num_elems;
             self.resetCurrentVals();

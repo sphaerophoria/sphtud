@@ -687,6 +687,25 @@ pub fn statx(dir_fd: std.posix.fd_t, path: [:0]const u8, flags: u32, mask: syste
     }
 }
 
+pub fn mmap(address: ?[*]u8, length: usize, prot: system.PROT, flags: system.MAP, fd: std.posix.fd_t, offset: i64) ![]u8 {
+    const rc = system.mmap(address, length, prot, flags, fd, offset);
+    switch (system.errno(rc)) {
+        .SUCCESS => return @as([*]u8, @ptrFromInt(rc))[0..length],
+        else => return error.Mmap,
+    }
+}
+
+pub fn munmap(memory: []const u8) void {
+    _ = system.munmap(memory.ptr, memory.len);
+}
+
+pub fn madvise(memory: []u8, advice: u32) !void {
+    switch (system.errno(system.madvise(memory.ptr, memory.len, advice))) {
+        .SUCCESS => return,
+        else => return error.Madvise,
+    }
+}
+
 pub fn eventfd() !std.posix.fd_t {
     while (true) {
         const EFD = system.EFD;
