@@ -3,7 +3,7 @@ const sphtud = @import("../sphtud.zig");
 
 const SimpleHttpTls = @This();
 
-alloc: std.mem.Allocator,
+response_buf: []u8,
 uri: std.Uri,
 params: sphtud.http.Simple.Params,
 state: union(enum) {
@@ -18,7 +18,7 @@ state: union(enum) {
 
 pub fn initPinned(
     self: *SimpleHttpTls,
-    alloc: std.mem.Allocator,
+    response_buf: []u8,
     uri: std.Uri,
     params: sphtud.http.Simple.Params,
     tls_spawner: *sphtud.io.tls.Spawner,
@@ -28,7 +28,7 @@ pub fn initPinned(
     const host = try uri.getHost(&host_buf);
 
     self.* = .{
-        .alloc = alloc,
+        .response_buf = response_buf,
         .uri = uri,
         .params = params,
         .state = .{
@@ -58,7 +58,7 @@ pub fn poll(self: *SimpleHttpTls, loop: *sphtud.io.Loop, service_id: usize) !?[]
             const f = &self.state.fetch;
             f.conn = conn;
             f.tls_reader = conn.reader(&f.tls_read_buf);
-            f.fetcher = try .init(self.alloc, &f.tls_reader.interface, &w.interface, self.uri, self.params);
+            f.fetcher = try .init(self.response_buf, &f.tls_reader.interface, &w.interface, self.uri, self.params);
 
             try loop.register(.{
                 .handle = f.conn.fd,

@@ -6,7 +6,7 @@ const LimitedHttpTls = @This();
 
 const time_source: std.posix.system.clockid_t = .BOOTTIME;
 
-alloc: std.mem.Allocator,
+response_buf: []u8,
 uri: std.Uri,
 params: sphtud.http.Simple.Params,
 tls_spawner: *sphtud.io.tls.Spawner,
@@ -20,7 +20,7 @@ state: union(enum) {
 
 pub fn initPinned(
     self: *LimitedHttpTls,
-    alloc: std.mem.Allocator,
+    response_buf: []u8,
     uri: std.Uri,
     params: sphtud.http.Simple.Params,
     tls_spawner: *sphtud.io.tls.Spawner,
@@ -29,7 +29,7 @@ pub fn initPinned(
     service_id: usize,
 ) !void {
     self.* = .{
-        .alloc = alloc,
+        .response_buf = response_buf,
         .uri = uri,
         .params = params,
         .tls_spawner = tls_spawner,
@@ -45,7 +45,7 @@ pub fn initPinned(
             rate_limiter.notify(now);
             self.state = .{ .fetching = undefined };
             errdefer self.state = .wait_rate_limit;
-            try self.state.fetching.initPinned(alloc, uri, params, tls_spawner, service_id);
+            try self.state.fetching.initPinned(response_buf, uri, params, tls_spawner, service_id);
         },
         .wait => |duration| {
             self.timer_handle = try timer_service.add(duration, service_id);
@@ -75,7 +75,7 @@ pub fn poll(self: *LimitedHttpTls, loop: *sphtud.io.Loop, service_id: usize) !?[
                     self.state = .{ .fetching = undefined };
                     {
                         errdefer self.state = .wait_rate_limit;
-                        try self.state.fetching.initPinned(self.alloc, self.uri, self.params, self.tls_spawner, service_id);
+                        try self.state.fetching.initPinned(self.response_buf, self.uri, self.params, self.tls_spawner, service_id);
                     }
                     return try self.state.fetching.poll(loop, service_id);
                 },

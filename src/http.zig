@@ -1,5 +1,6 @@
 const std = @import("std");
 pub const url = @import("http/url.zig");
+const sphtud = @import("sphtud.zig");
 
 pub const HttpResponseReader = HttpReaderGeneric(HttpResponseHeader);
 pub const HttpRequestReader = HttpReaderGeneric(HttpRequestHeader);
@@ -14,8 +15,7 @@ pub fn urlencode(input: []const u8, w: *std.Io.Writer) !void {
 
 // Simple HTTP get -> body on 200
 pub const Simple = struct {
-    alloc: std.mem.Allocator,
-    body: std.ArrayList(u8),
+    body: std.Io.Writer,
     http_reader: HttpResponseReader,
     state: union(enum) {
         head,
@@ -30,16 +30,17 @@ pub const Simple = struct {
         accept_encoding: ?[]const u8 = null,
     };
 
-    // writer/uri are temporary, but the reader and alloc are stored
-    pub fn init(alloc: std.mem.Allocator, r: *std.Io.Reader, w: *std.Io.Writer, uri: std.Uri, params: Params) !Simple {
+    // writer/uri are temporary, but the reader and response_buf are stored
+    pub fn init(response_buf: []u8, r: *std.Io.Reader, w: *std.Io.Writer, uri: std.Uri, params: Params) !Simple {
         var http_writer = HttpWriter.init(w);
-        var tb_writer = std.Io.Writer.Allocating.init(alloc);
+        var target_buf: [1024]u8 = undefined;
+        var tb_writer = std.Io.Writer.fixed(&target_buf);
 
-        try uri.writeToStream(&tb_writer.writer, .{
+        try uri.writeToStream(&tb_writer, .{
             .path = true,
             .query = true,
         });
-        try http_writer.startRequest(.{ .method = .GET, .target = tb_writer.written(), .content_length = null, .content_type = null });
+        try http_writer.startRequest(.{ .method = .GET, .target = tb_writer.buffered(), .content_length = null, .content_type = null });
 
         var host_buf: [std.Io.net.HostName.max_len]u8 = undefined;
         const host = try uri.getHost(&host_buf);
@@ -54,8 +55,7 @@ pub const Simple = struct {
         try w.flush();
 
         return .{
-            .alloc = alloc,
-            .body = .empty,
+            .body = std.Io.Writer.fixed(response_buf),
             .http_reader = .init(r),
             .state = .head,
         };
@@ -64,9 +64,12 @@ pub const Simple = struct {
     pub fn poll(self: *Simple) ![]const u8 {
         sw: switch (self.state) {
             .head => {
+                // FIXME: Actually think about this size
+                var header_buf: [64 * 1024]u8 = undefined;
+                var header_alloc = sphtud.alloc.BufAllocator.init(&header_buf);
                 // Can use empty body buf as we are planning on streaming
                 // directly into the writer's buffer
-                const res = try self.http_reader.poll(self.alloc, &.{});
+                const res = try self.http_reader.poll(header_alloc.allocator(), &.{});
 
                 if (res.header.status != .ok) {
                     return error.HttpFail;
@@ -79,12 +82,12 @@ pub const Simple = struct {
                 continue :sw self.state;
             },
             .body => |body_r| {
-                try body_r.appendRemaining(self.alloc, &self.body, .unlimited);
+                _ = try body_r.streamRemaining(&self.body);
                 self.state = .finished;
-                return self.body.items;
+                return self.body.buffered();
             },
             .finished => {
-                return self.body.items;
+                return self.body.buffered();
             },
         }
     }

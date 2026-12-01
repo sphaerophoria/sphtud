@@ -29,8 +29,9 @@ pub fn main() !void {
     var io: sphtud.io.Runtime = undefined;
     try io.initPinned(alloc.arena(), ids.runtime);
 
+    var response_buf: [64 * 1024]u8 = undefined;
     var fetch: sphtud.io.SimpleHttpTls = undefined;
-    try fetch.initPinned(alloc.arena(), try .parse("https://www.google.com"), .{}, &io.tls_spawner, ids.request);
+    try fetch.initPinned(&response_buf, try .parse("https://www.google.com"), .{}, &io.tls_spawner, ids.request);
     defer fetch.deinit();
 
     while (true) {
