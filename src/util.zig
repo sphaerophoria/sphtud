@@ -11,6 +11,7 @@ pub const bit_set_linear = @import("util/bit_set_linear.zig");
 pub const linear_map = @import("util/linear_map.zig");
 pub const binary_heap = @import("util/binary_heap.zig");
 pub const BinarySearch = @import("util/BinarySearch.zig");
+pub const BigUnion = @import("util/big_union.zig").BigUnion;
 
 pub const RuntimeSegmentedList = runtime_segmented_list.RuntimeSegmentedList;
 pub const RuntimeSegmentedListUnmanaged = runtime_segmented_list.RuntimeSegmentedListUnmanaged;
