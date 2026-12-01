@@ -4,7 +4,7 @@ const sphtud = @import("../sphtud.zig");
 
 fd: std.posix.fd_t,
 expansion: sphtud.util.ExpansionAlloc,
-queue: sphtud.util.BinaryHeap(TimerHandle),
+queue: sphtud.util.BinaryHeapSegmented(TimerHandle),
 pool: Pool,
 next_id: u64,
 

@@ -26,7 +26,8 @@ pub const IoPipe = @import("util/io_pipe.zig").Pipe;
 
 pub const ExpansionAlloc = @import("util/ExpansionAlloc.zig");
 
-pub const BinaryHeap = binary_heap.BinaryHeap;
+pub const BinaryHeapLinear = binary_heap.BinaryHeapLinear;
+pub const BinaryHeapSegmented = binary_heap.BinaryHeapSegmented;
 
 pub const RateLimiter = @import("util/RateLimiter.zig");
 
