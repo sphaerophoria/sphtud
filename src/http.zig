@@ -27,6 +27,7 @@ pub const Simple = struct {
         // Sometimes we get banned if we don't have a valid useragent
         user_agent: []const u8 = "curl/8.20.0",
         accept: []const u8 = "*/*",
+        accept_encoding: ?[]const u8 = null,
     };
 
     // writer/uri are temporary, but the reader and alloc are stored
@@ -44,6 +45,9 @@ pub const Simple = struct {
         const host = try uri.getHost(&host_buf);
         try http_writer.appendHeader("Host", host.bytes);
         try http_writer.appendHeader("Accept", params.accept);
+        if (params.accept_encoding) |accept_encoding| {
+            try http_writer.appendHeader("Accept-Encoding", accept_encoding);
+        }
         try http_writer.appendHeader("User-Agent", params.user_agent);
         try http_writer.appendHeader("Connection", "close");
         try http_writer.writeBody("");
