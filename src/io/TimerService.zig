@@ -5,10 +5,12 @@ const sphtud = @import("../sphtud.zig");
 fd: std.posix.fd_t,
 expansion: sphtud.util.ExpansionAlloc,
 queue: sphtud.util.BinaryHeapSegmented(TimerHandle),
+pool_buffers: Pool.Buffers(max_elems),
 pool: Pool,
 next_id: u64,
 
-const Pool = sphtud.util.ObjectPoolSegmented(Elem, TimerHandle);
+const max_elems = 1024;
+const Pool = sphtud.util.ObjectPoolLinear(Elem);
 
 const Elem = struct {
     timestamp: std.Io.Timestamp,
@@ -20,8 +22,8 @@ const QueueCtx = struct {
     pool: *Pool,
 
     pub fn compare(self: QueueCtx, a_handle: TimerHandle, b_handle: TimerHandle) sphtud.util.binary_heap.Order {
-        const a = self.pool.get(a_handle);
-        const b = self.pool.get(b_handle);
+        const a = self.pool.get(a_handle.id);
+        const b = self.pool.get(b_handle.id);
         return switch (std.math.order(a.timestamp.toNanoseconds(), b.timestamp.toNanoseconds())) {
             .lt => .earlier,
             .gt => .later,
@@ -35,7 +37,7 @@ const TimerService = @This();
 const timerfd_time_source: std.posix.system.timerfd_clockid_t = .BOOTTIME;
 const time_source: std.posix.system.clockid_t = .BOOTTIME;
 
-pub fn init(arena: std.mem.Allocator, expansion: sphtud.util.ExpansionAlloc, loop: *sphio.Loop, service_id: usize) !TimerService {
+pub fn initPinned(self: *TimerService, arena: std.mem.Allocator, expansion: sphtud.util.ExpansionAlloc, loop: *sphio.Loop, service_id: usize) !void {
     const fd = try sphio.timerfd_create(timerfd_time_source);
 
     try loop.register(.{
@@ -45,23 +47,20 @@ pub fn init(arena: std.mem.Allocator, expansion: sphtud.util.ExpansionAlloc, loo
         .write = false,
     });
 
-    return .{
+    self.* = .{
         .fd = fd,
-        .pool = try .init(
-            arena,
-            expansion,
-            16,
-            1024,
-        ),
+        .pool = undefined,
         .expansion = expansion,
         .queue = try .init(
             arena,
             expansion,
             16,
-            1024,
+            max_elems,
         ),
+        .pool_buffers = undefined,
         .next_id = 0,
     };
+    self.pool = self.pool_buffers.makePool();
 }
 
 pub const TimerHandle = struct {
@@ -77,8 +76,8 @@ pub const TimerHandle = struct {
 };
 
 pub fn add(self: *TimerService, timeout: std.Io.Duration, callback: usize) !TimerHandle {
-    const timer = try self.pool.acquire(self.expansion);
-    errdefer self.pool.release(self.expansion, timer.handle);
+    const timer = try self.pool.acquire();
+    errdefer self.pool.release(timer.handle);
 
     timer.val.* = .{
         // This will be set by the upcoming rearm
@@ -88,9 +87,11 @@ pub fn add(self: *TimerService, timeout: std.Io.Duration, callback: usize) !Time
     };
     self.next_id +%= 1;
 
-    try self.rearm(timer.handle, timeout);
+    const handle = TimerHandle{ .id = timer.handle };
 
-    return timer.handle;
+    try self.rearm(handle, timeout);
+
+    return handle;
 }
 
 pub fn rearm(self: *TimerService, id: TimerHandle, timeout: std.Io.Duration) !void {
@@ -103,7 +104,7 @@ pub fn rearm(self: *TimerService, id: TimerHandle, timeout: std.Io.Duration) !vo
     //
     // Screw it, we check every time
     const now = try sphio.clock_gettime(time_source);
-    const timer = self.pool.get(id);
+    const timer = self.pool.get(id.id);
 
     timer.timestamp = now.addDuration(timeout);
 
@@ -123,7 +124,7 @@ fn queueCtx(self: *TimerService) QueueCtx {
 fn timestampIsSoonest(self: *TimerService, timestamp: std.Io.Timestamp) bool {
     const prev_min_handle = self.queue.peek() orelse return true;
 
-    const prev_min = self.pool.get(prev_min_handle);
+    const prev_min = self.pool.get(prev_min_handle.id);
     return timestamp.toNanoseconds() < prev_min.timestamp.toNanoseconds();
 }
 
@@ -140,7 +141,7 @@ pub fn remove(self: *TimerService, id: TimerHandle) void {
         }
     }
 
-    self.pool.release(self.expansion, id);
+    self.pool.release(id.id);
 }
 
 pub fn service(self: *TimerService, loop: *sphio.Loop) !void {
@@ -151,7 +152,7 @@ pub fn service(self: *TimerService, loop: *sphio.Loop) !void {
         return;
     };
 
-    const next = self.pool.get(next_handle);
+    const next = self.pool.get(next_handle.id);
 
     if (next.timestamp.toNanoseconds() < now.toNanoseconds()) {
         _ = self.queue.pop(self.expansion, self.queueCtx());

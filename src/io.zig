@@ -39,7 +39,7 @@ pub const Runtime = struct {
 
     pub fn initPinned(self: *Runtime, alloc: *sphtud.alloc.Sphalloc, comptime ids: Ids) !void {
         self.loop = try Loop.init(&self.chain_buf);
-        self.timer_service = try .init(alloc.arena(), alloc.expansion(), &self.loop, ids.timer);
+        try self.timer_service.initPinned(alloc.arena(), alloc.expansion(), &self.loop, ids.timer);
         self.dns_service = try .init(alloc, &self.loop, &self.timer_service, ids.dns_service);
         self.tcp_spawner = try .init(
             alloc.arena(),
