@@ -4,8 +4,10 @@ pub const CircularBuffer = @import("util/circular_buffer.zig").CircularBuffer;
 pub const RuntimeBoundedArray = @import("util/runtime_bounded_array.zig").RuntimeBoundedArray;
 pub const runtime_segmented_list = @import("util/runtime_segmented_list.zig");
 pub const hash_map = @import("util/hash_map.zig");
-pub const object_pool = @import("util/object_pool.zig");
-pub const bit_set = @import("util/bit_set.zig");
+pub const object_pool_segmented = @import("util/object_pool_segmented.zig");
+pub const object_pool_linear = @import("util/object_pool_linear.zig");
+pub const bit_set_segmented = @import("util/bit_set_segmented.zig");
+pub const bit_set_linear = @import("util/bit_set_linear.zig");
 pub const linear_map = @import("util/linear_map.zig");
 pub const binary_heap = @import("util/binary_heap.zig");
 pub const BinarySearch = @import("util/BinarySearch.zig");
@@ -18,9 +20,11 @@ pub const StringHashMap = hash_map.StringHashMap;
 
 pub const LinearMap = linear_map.LinearMap;
 
-pub const ObjectPool = object_pool.ObjectPool;
+pub const ObjectPoolSegmented = object_pool_segmented.ObjectPoolSegmented;
+pub const ObjectPoolLinear = object_pool_linear.ObjectPoolLinear;
 
-pub const BitSet = bit_set.BitSet;
+pub const BitSetSegmented = bit_set_segmented.BitSetSegmented;
+pub const BitSetLinear = bit_set_linear.BitSetLinear;
 
 pub const IoPipe = @import("util/io_pipe.zig").Pipe;
 

@@ -6,7 +6,7 @@ const TcpFetchProxyService = @This();
 
 pub const max_clients = 100;
 
-pool: sphtud.util.ObjectPool(Storage, usize),
+pool: sphtud.util.ObjectPoolSegmented(Storage, usize),
 loop: *sphtud.io.Loop,
 listener: std.posix.fd_t,
 spawner: *sphtud.io.TcpSpawner,

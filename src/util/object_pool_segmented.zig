@@ -2,7 +2,7 @@ const std = @import("std");
 const rsl = @import("runtime_segmented_list.zig");
 const sphutil = @import("../util.zig");
 const ExpansionAlloc = sphutil.ExpansionAlloc;
-const bit_set = @import("bit_set.zig");
+const bit_set_segmented = @import("bit_set_segmented.zig");
 
 fn handleFromIdx(comptime Handle: type, idx: usize) Handle {
     switch (@typeInfo(Handle)) {
@@ -20,10 +20,10 @@ fn idxFromHandle(handle: anytype) usize {
     }
 }
 
-pub fn ObjectPool(comptime T: type, comptime Handle: type) type {
+pub fn ObjectPoolSegmented(comptime T: type, comptime Handle: type) type {
     return struct {
         objects: Objects,
-        tombstones: bit_set.BitSet, // True on dead
+        tombstones: bit_set_segmented.BitSetSegmented, // True on dead
         free_list: rsl.RuntimeSegmentedListUnmanaged(usize),
 
         const Objects = rsl.RuntimeSegmentedListUnmanaged(T);
@@ -94,7 +94,7 @@ pub fn ObjectPool(comptime T: type, comptime Handle: type) type {
         pub const Iter = struct {
             idx: usize,
             objects: Objects.Iter,
-            tombs: bit_set.BitSet.Iter,
+            tombs: bit_set_segmented.BitSetSegmented.Iter,
 
             pub fn next(self: *Iter) ?WithHandle {
                 while (true) {
@@ -289,7 +289,7 @@ pub fn ObjectPool(comptime T: type, comptime Handle: type) type {
 
 const TrackedPool = struct {
     expansion_alloc: sphutil.ExpansionAlloc,
-    pool: ObjectPool(usize, Handle),
+    pool: ObjectPoolSegmented(usize, Handle),
     map: std.AutoHashMap(Handle, void),
 
     const Handle = struct {
@@ -326,7 +326,7 @@ const TrackedPool = struct {
 
     pub fn init(alloc: std.mem.Allocator) !TrackedPool {
         const expansion_alloc = ExpansionAlloc.linear(alloc);
-        const pool = try ObjectPool(usize, Handle).init(
+        const pool = try ObjectPoolSegmented(usize, Handle).init(
             alloc,
             expansion_alloc,
             16,
@@ -393,7 +393,7 @@ const TrackedPool = struct {
     }
 };
 
-test "ObjectPool sanity" {
+test "ObjectPoolSegmented sanity" {
     var fba_buf: [1 * 1024 * 1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&fba_buf);
     const alloc = fba.allocator();
@@ -425,13 +425,13 @@ test "ObjectPool sanity" {
     }
 }
 
-test "ObjectPool memory reclaimable" {
+test "ObjectPoolSegmented memory reclaimable" {
     var fba_buf: [1 * 1024 * 1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&fba_buf);
     const alloc = fba.allocator();
 
     const expansion_alloc = ExpansionAlloc.linear(alloc);
-    var pool = try ObjectPool(u32, u32).init(alloc, expansion_alloc, 4, 10);
+    var pool = try ObjectPoolSegmented(u32, u32).init(alloc, expansion_alloc, 4, 10);
 
     for (0..5) |i| {
         const item = try pool.acquire(expansion_alloc);
@@ -447,13 +447,13 @@ test "ObjectPool memory reclaimable" {
     try std.testing.expectEqual(true, pool.needsMemoryReclamation());
 }
 
-test "ObjectPool low density" {
+test "ObjectPoolSegmented low density" {
     var fba_buf: [1 * 1024 * 1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&fba_buf);
     const alloc = fba.allocator();
 
     const expansion_alloc = ExpansionAlloc.linear(alloc);
-    var pool = try ObjectPool(u32, u32).init(alloc, expansion_alloc, 4, 10);
+    var pool = try ObjectPoolSegmented(u32, u32).init(alloc, expansion_alloc, 4, 10);
 
     for (0..5) |i| {
         const item = try pool.acquire(expansion_alloc);
@@ -471,7 +471,7 @@ test "ObjectPool low density" {
     try std.testing.expectEqual(false, pool.isLowDensity(0.59));
 }
 
-test "ObjectPool scramble" {
+test "ObjectPoolSegmented scramble" {
     var fba_buf: [1 * 1024 * 1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&fba_buf);
     const alloc = fba.allocator();
@@ -504,7 +504,7 @@ test "ObjectPool scramble" {
     try testing_pool.checkFreeList();
 }
 
-test "ObjectPool empty scramble" {
+test "ObjectPoolSegmented empty scramble" {
     var fba_buf: [1 * 1024 * 1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&fba_buf);
     const alloc = fba.allocator();

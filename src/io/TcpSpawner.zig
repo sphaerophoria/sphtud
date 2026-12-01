@@ -9,7 +9,7 @@ const TcpSpawner = @This();
 dns_service: *sphio.DnsService,
 // FIXME: Pass in?
 expansion_alloc: sphutil.ExpansionAlloc,
-pool: sphutil.ObjectPool(Connection, usize),
+pool: sphutil.ObjectPoolSegmented(Connection, usize),
 loop: *sphio.Loop,
 service_start_id: usize,
 

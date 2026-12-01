@@ -1,5 +1,5 @@
 const std = @import("std");
-const bit_set = @import("bit_set.zig");
+const bit_set_segmented = @import("bit_set_segmented.zig");
 const rsl = @import("runtime_segmented_list.zig");
 const util = @import("../util.zig");
 const ExpansionAlloc = util.ExpansionAlloc;
@@ -7,7 +7,7 @@ const ExpansionAlloc = util.ExpansionAlloc;
 pub fn LinearMap(comptime T: type) type {
     return struct {
         objects: rsl.RuntimeSegmentedListUnmanaged(T),
-        active: bit_set.BitSet, // True if populated
+        active: bit_set_segmented.BitSetSegmented, // True if populated
 
         const Self = @This();
 

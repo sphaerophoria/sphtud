@@ -2,7 +2,7 @@ const std = @import("std");
 const sphutil = @import("../util.zig");
 const rsl = @import("runtime_segmented_list.zig");
 
-pub const BitSet = struct {
+pub const BitSetSegmented = struct {
     storage: Storage,
 
     const Storage = rsl.RuntimeSegmentedListUnmanaged(u8);
@@ -117,7 +117,7 @@ test "bitset sanity" {
     var alloc_buf: [1 * 1024 * 1024]u8 = undefined;
     var linear_alloc = std.heap.FixedBufferAllocator.init(&alloc_buf);
     const expansion_alloc = sphutil.ExpansionAlloc.linear(linear_alloc.allocator());
-    var bitset = try BitSet.init(
+    var bitset = try BitSetSegmented.init(
         linear_alloc.allocator(),
         expansion_alloc,
         16,

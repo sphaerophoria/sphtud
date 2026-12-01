@@ -14,7 +14,7 @@ const dns_query_max = 512; // rfc 1035 2.3.4
 const max_retries = 3;
 const retry_timeout = 3;
 
-const Pool = sphtud.util.ObjectPool(QueryStorage, QueryHandle);
+const Pool = sphtud.util.ObjectPoolSegmented(QueryStorage, QueryHandle);
 const DnsImpl = @This();
 
 pub fn init(alloc: *sphtud.alloc.Sphalloc, resolv_conf: ResolvConf, hosts: Hosts, max_connections: usize) !DnsImpl {

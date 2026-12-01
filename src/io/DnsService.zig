@@ -16,7 +16,7 @@ const ExtraData = struct {
     timer_handle: ?sphtud.io.TimerService.TimerHandle,
 };
 
-const Pool = sphtud.util.ObjectPool(Impl.QueryHandle, usize);
+const Pool = sphtud.util.ObjectPoolSegmented(Impl.QueryHandle, usize);
 
 const DnsService = @This();
 

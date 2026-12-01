@@ -8,7 +8,7 @@ queue: sphtud.util.BinaryHeapSegmented(TimerHandle),
 pool: Pool,
 next_id: u64,
 
-const Pool = sphtud.util.ObjectPool(Elem, TimerHandle);
+const Pool = sphtud.util.ObjectPoolSegmented(Elem, TimerHandle);
 
 const Elem = struct {
     timestamp: std.Io.Timestamp,
