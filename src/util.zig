@@ -20,6 +20,7 @@ pub const StringHashMap = hash_map.StringHashMap;
 
 pub const LinearMap = linear_map.LinearMap;
 
+pub const IndexAlloc = @import("util/index_alloc.zig").IndexAlloc;
 pub const ObjectPoolSegmented = object_pool_segmented.ObjectPoolSegmented;
 pub const ObjectPoolLinear = object_pool_linear.ObjectPoolLinear;
 

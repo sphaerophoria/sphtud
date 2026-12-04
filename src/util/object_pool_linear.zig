@@ -1,41 +1,39 @@
 const std = @import("std");
 const sphtud = @import("../sphtud.zig");
 const BitSetLinear = @import("bit_set_linear.zig").BitSetLinear;
+const IndexAlloc = sphtud.util.IndexAlloc(1);
 
 pub fn ObjectPoolLinear(comptime T: type) type {
     return struct {
         // 1 = available (free), 0 = occupied (in use). See `init`: bits
         // past `items.len` are cleared to 0 so `acquire`'s scan for a set
         // bit never hands back an out-of-range index.
-        available: BitSetLinear,
+        available: IndexAlloc,
         items: []T,
 
         const Self = @This();
 
         pub fn Buffers(comptime num_elems: usize) type {
             return struct {
-                available: BitSetLinear.Buffers(num_elems),
+                available: IndexAlloc.Buffers(num_elems),
                 items: [num_elems]T,
 
                 pub fn makePool(self: *@This()) Self {
-                    return .init(self.available.makeFull(), &self.items);
+                    return .init(.initBuffers(num_elems, &self.available), &self.items);
                 }
             };
         }
 
         pub fn initAlloc(arena: std.mem.Allocator, size: usize) !Self {
             return .init(
-                .initFull(try arena.alloc(u64, BitSetLinear.wordsNeeded(size))),
+                try .initAlloc(arena, size),
                 try sphtud.alloc.allocNoWrite(arena, T, size),
             );
         }
 
-        pub fn init(available: BitSetLinear, items: []T) Self {
-            var available_mut = available;
-            available_mut.clearTrailingBits(items.len);
-
+        pub fn init(available: IndexAlloc, items: []T) Self {
             return .{
-                .available = available_mut,
+                .available = available,
                 .items = items,
             };
         }
@@ -46,8 +44,7 @@ pub fn ObjectPoolLinear(comptime T: type) type {
         };
 
         pub fn acquire(self: *Self) !WithHandle {
-            const idx = self.available.findFirstSet() orelse return error.OutOfMemory;
-            self.available.unset(idx);
+            const idx = try self.available.alloc();
 
             return .{
                 .handle = idx,
@@ -60,34 +57,24 @@ pub fn ObjectPoolLinear(comptime T: type) type {
         }
 
         pub fn release(self: *Self, handle: usize) void {
-            std.debug.assert(handle < self.items.len);
-            std.debug.assert(!self.available.isSet(handle));
-            self.available.set(handle);
+            self.available.freeIdx(handle);
         }
 
         pub const Iter = struct {
             pool: *Self,
-            idx: usize = 0,
+            inner: IndexAlloc.Iter,
 
             pub fn next(self: *Iter) ?WithHandle {
-                while (self.idx < self.pool.items.len) {
-                    const idx = self.idx;
-                    self.idx += 1;
-
-                    if (!self.pool.available.isSet(idx)) {
-                        return .{
-                            .handle = idx,
-                            .val = &self.pool.items[idx],
-                        };
-                    }
-                }
-
-                return null;
+                const idx = self.inner.next() orelse return null;
+                return .{
+                    .handle = idx,
+                    .val = &self.pool.items[idx],
+                };
             }
         };
 
         pub fn iter(self: *Self) Iter {
-            return .{ .pool = self };
+            return .{ .pool = self, .inner = self.available.iter(.allocated) };
         }
     };
 }
