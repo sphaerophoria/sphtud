@@ -26,9 +26,22 @@ fn IndexAllocImpl(comptime num_levels: usize, comptime batch_size: usize) type {
             return initBuffers(size, buf);
         }
 
+        pub fn initAllocFull(allocator: std.mem.Allocator, size: usize) !Self {
+            const buf = try allocator.alloc(Batch, batchBufSize(size));
+            return initBuffersFull(size, buf);
+        }
+
         pub fn initBuffers(size: usize, buf: []Batch) Self {
+            return initBuffersImpl(size, buf, 0);
+        }
+
+        pub fn initBuffersFull(size: usize, buf: []Batch) Self {
+            return initBuffersImpl(size, buf, std.math.maxInt(u64));
+        }
+
+        fn initBuffersImpl(size: usize, buf: []Batch, fill: u64) Self {
             const sizes = levelSizes(size);
-            const empty_batch: Batch = @splat(0);
+            const empty_batch: Batch = @splat(fill);
 
             @memset(buf, empty_batch);
 
